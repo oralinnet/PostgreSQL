@@ -11,6 +11,7 @@ export PGDATABASE=postgres
 export ARCHIVE_DIR=/backup/archive
 export BACKUP_DIR=/backup/dump
 ```
+### Database Dump Backup 
 
 #### Full Database Dump Backup 
 
@@ -107,3 +108,4 @@ CREATE SCHEMA abg AUTHORIZATION app_user;
 ```sh
 pg_restore --port=5432  --dbname=abc --username=postgres --schema=abg /backup/dump/full_db.dump -v
 ```
+
