@@ -229,6 +229,7 @@ sudo -u postgres tee /var/lib/postgresql/.bash_profile > /dev/null <<'EOF'
 # PostgreSQL environment
 export PGVERSION=16
 export PGBIN=/usr/lib/postgresql/$PGVERSION/bin
+export PGCONFIG=/etc/postgresql/16/main
 export PGDATA=/data/pgsql/16/main
 export PGPORT=5432
 export PGHOST=/var/run/postgresql
@@ -282,7 +283,3 @@ psql -c "SELECT version();"
 
 ---
 
-## Files in this repo
-
-- [`Install_postgresql16_ubnutu.txt`](Install_postgresql16_ubnutu.txt): the original short command notes this guide is based on.
-- `README.md`: this guide.
