@@ -186,7 +186,7 @@ archive_command = 'rsync -a -e "ssh -o BatchMode=yes -o ConnectTimeout=10" %p po
 restore_command = 'cp /data/pgsql/16/archivelog/%f %p'
 archive_cleanup_command = '/usr/lib/postgresql/16/bin/pg_archivecleanup /data/pgsql/wal_archive %r'
 
-primary_conninfo = 'host=192.168.10.25 port=5432 user=replication'
+primary_conninfo = 'host=192.168.10.26 port=5432 user=replication'
 ```
 
 ### 5.3 Edit `pg_hba.conf`
@@ -484,6 +484,79 @@ pg_ha.sh rejoin --rebuild      # full re-clone with pg_basebackup if pg_rewind f
 All actions are logged to `/var/log/postgresql/pg_ha.log`.
 
 ---
+
+## 9 Replication Monitoring 
+
+### 8.1 From Primary server 
+
+```bash
+-- 1. Role: f = primary, t = replica
+SELECT pg_is_in_recovery();
+
+-- 2. Replication status and lag
+SELECT application_name, client_addr, state, sync_state,
+       sent_lsn, replay_lsn,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), sent_lsn))   AS send_lag,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)) AS total_lag,
+       write_lag, flush_lag, replay_lag
+FROM pg_stat_replication;
+
+-- 3. Replication slots
+SELECT slot_name, active, wal_status,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS kept_wal,
+       pg_size_pretty(safe_wal_size) AS safe_wal_left
+FROM pg_replication_slots;
+
+-- 4. WAL archive status
+SELECT archived_count, last_archived_wal, last_archived_time,
+       failed_count, last_failed_wal, last_failed_time
+FROM pg_stat_archiver;
+
+-- 5. pg_wal size
+SELECT pg_size_pretty(sum(size)) AS pg_wal_size
+FROM pg_ls_waldir();
+
+-- 6. Sync settings
+SELECT name, setting
+FROM pg_settings
+WHERE name IN ('synchronous_commit', 'synchronous_standby_names');
+
+-- 7. Transactions waiting for the sync replica
+SELECT pid, usename, datname, state,
+       now() - xact_start AS transaction_age, query
+FROM pg_stat_activity
+WHERE wait_event = 'SyncRep';
+```
+
+### 8.2 From Replica Server 
+
+```bash 
+-- 1. Role: f = primary, t = replica
+SELECT pg_is_in_recovery();
+
+-- 2. Connection to the primary
+SELECT status, sender_host, sender_port, slot_name,
+       received_tli, flushed_lsn, latest_end_lsn, latest_end_time
+FROM pg_stat_wal_receiver;
+
+-- 3. Received WAL waiting to be replayed
+SELECT pg_last_wal_receive_lsn() AS received_lsn,
+       pg_last_wal_replay_lsn()  AS replayed_lsn,
+       pg_size_pretty(pg_wal_lsn_diff(pg_last_wal_receive_lsn(),
+                                      pg_last_wal_replay_lsn())) AS replay_pending;
+
+-- 4. Age of the last replayed transaction (also grows when the primary is idle)
+SELECT pg_last_xact_replay_timestamp()         AS last_replayed_tx,
+       now() - pg_last_xact_replay_timestamp() AS last_tx_age;
+
+-- 5. Is replay paused? f = normal
+SELECT pg_is_wal_replay_paused();
+
+-- 6. Queries cancelled because of replay conflicts
+SELECT datname, confl_tablespace, confl_lock, confl_snapshot,
+       confl_bufferpin, confl_deadlock
+FROM pg_stat_database_conflicts;
+```
 
 ## Notes
 
